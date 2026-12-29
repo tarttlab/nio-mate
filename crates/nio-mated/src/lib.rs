@@ -13,6 +13,7 @@ mod fuel_prices;
 pub mod login;
 pub mod monthly_report;
 mod ownership;
+mod telegram_status;
 mod recovery;
 pub mod mqtt;
 mod nio_trips;

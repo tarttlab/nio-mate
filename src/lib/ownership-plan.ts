@@ -9,6 +9,8 @@ export interface OwnershipPlan {
   remindDays: number;
   notify: boolean;
   autoBackup: boolean;
+  telegramStatusEnabled: boolean;
+  telegramStatusIntervalHours: number;
 }
 
 async function requestPlan(key: string, patch?: Partial<OwnershipPlan>): Promise<OwnershipPlan> {
@@ -19,7 +21,8 @@ async function requestPlan(key: string, patch?: Partial<OwnershipPlan>): Promise
   });
   const body = await res.json().catch(() => ({})) as { ok?: boolean; plan?: OwnershipPlan; error?: string };
   if (!res.ok || !body.ok || !body.plan) throw new Error(body.error ?? "无法读取或保存用车计划");
-  return body.plan;
+  return { ...body.plan, telegramStatusEnabled: body.plan.telegramStatusEnabled ?? false,
+    telegramStatusIntervalHours: body.plan.telegramStatusIntervalHours ?? 24 };
 }
 
 export const readPlan = (key: string) => requestPlan(key);

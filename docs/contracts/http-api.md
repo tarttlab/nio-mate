@@ -302,8 +302,8 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 
 ## TARTTLAB Fork：用车计划与校验备份
 
-- `GET /api/ownership-plan`：返回 `{ok:true,plan:{budgetCents,serviceDue,insuranceDue,inspectionDue,expenseDue,remindDays,notify,autoBackup}}`。金额为人民币分，日期为北京时间 YYYY-MM-DD 或 null；默认 30 天提前提醒、推送及自动备份均关闭。
-- `PUT /api/ownership-plan`：仅更新给出的已知字段；null 可清除预算和日期。提前 1–90 天，正数预算最多 1000 万元。沿用原有身份认证、同源与当前车辆约束。
+- `GET /api/ownership-plan`：返回 `{ok:true,plan:{budgetCents,serviceDue,insuranceDue,inspectionDue,expenseDue,remindDays,notify,autoBackup,telegramStatusEnabled,telegramStatusIntervalHours}}`。金额为人民币分，日期为北京时间 YYYY-MM-DD 或 null；默认 30 天提前提醒、推送及自动备份均关闭。
+- `PUT /api/ownership-plan`：仅更新给出的已知字段；null 可清除预算和日期。提前 1–90 天，正数预算最多 1000 万元。Telegram 定时车况默认关闭，发送周期仅允许 1、3、6、12、24 小时（默认 24），每车独立。沿用原有身份认证、同源与当前车辆约束。
 - `GET /api/statistics?vehicles=all` 每辆车追加不含原始 ID 的既有寻址 key，供界面检查当前车辆是否切换。
 - `GET /api/backup?verified=1` 返回 SHA-256 封装（format nio-mate-verified-backup, version 1, sha256, payload）；payload 为原始 v2 JSON 字符串，校验对象是其 UTF-8 字节。
 - `GET /api/backup?automatic=1` 返回最近可验证的当前车数据库备份；无可用文件时 404。默认无参数导出不变；自动备份只包含数据库，不含额外 JSON、照片和登录凭据。

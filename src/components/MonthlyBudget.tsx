@@ -74,6 +74,16 @@ export function MonthlyBudget({ stats, today, cars, vehicleKey }: { stats: Vehic
           onChange={event => { setPlan({ ...plan, notify: event.target.checked }); setMessage(""); }} />启用到期推送（沿用通知渠道及免打扰设置）</label>
         <label className="ownership-check"><input type="checkbox" checked={plan.autoBackup} disabled={busy}
           onChange={event => { setPlan({ ...plan, autoBackup: event.target.checked }); setMessage(""); }} />每日数据库自动备份（保留 7 个轮换槽）</label>
+        <h3>Telegram 定时车况</h3>
+        <label className="ownership-check"><input type="checkbox" checked={plan.telegramStatusEnabled} disabled={busy}
+          onChange={event => { setPlan({ ...plan, telegramStatusEnabled: event.target.checked }); setMessage(""); }} />自动发送当前车辆状态</label>
+        {plan.telegramStatusEnabled && <label>发送周期
+          <select value={plan.telegramStatusIntervalHours} disabled={busy}
+            onChange={event => { setPlan({ ...plan, telegramStatusIntervalHours: Number(event.target.value) }); setMessage(""); }}>
+            {[1, 3, 6, 12, 24].map(hours => <option key={hours} value={hours}>{hours === 24 ? "每 24 小时（每天一次）" : `每 ${hours} 小时`}</option>)}
+          </select>
+        </label>}
+        <p className="stat-note">使用通知设置中的 Telegram Bot；遵循免打扰。首次启用后在下一轮检查发送，之后按周期推送缓存车况，不主动唤醒车辆，不发送精确位置、原始车辆 ID 或凭据。</p>
         <button className="btn" type="submit" disabled={busy || invalid}>{busy ? "保存中…" : "保存用车计划"}</button>
       </> : <p className="stat-note">{vehicleKey && !error ? "正在读取用车计划…" : "当前只能试算预算；请选择支持用车计划的单辆车。"}</p>}
       {error && <p className="problem" role="alert">{error}</p>}

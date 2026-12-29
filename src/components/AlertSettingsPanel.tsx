@@ -11,6 +11,7 @@ const KINDS = [
   { id: "milestone", label: "每满 1 万公里" },
   { id: "stock", label: "库存提醒", hint: "只在 Mac 应用发送" },
   { id: "ownership", label: "维保、保险、年检及费用到期", hint: "在每辆车的统计 → 用车计划中设置日期并启用；遵循免打扰" },
+  { id: "telegram_status", label: "Telegram 定时车况", hint: "仅向 Telegram 发送；还需在单辆车的统计 → 用车计划中开启并设置周期" },
   { id: "monthly", label: "每月用车月报", hint: "每月 1 日上午 9 点后发送上个月的里程、补能和花费" },
   { id: "rewards", label: "签到与福利结果", hint: "只推送到手机，Mac 应用不弹通知" },
   { id: "update", label: "NIO Mate 新版本", hint: "每天向 GitHub 查询一次；关闭后只在打开「应用更新」时查询" },

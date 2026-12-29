@@ -17,6 +17,8 @@ pub struct OwnershipPlan {
     pub remind_days: u32,
     pub notify: bool,
     pub auto_backup: bool,
+    pub telegram_status_enabled: bool,
+    pub telegram_status_interval_hours: u32,
 }
 
 impl Default for OwnershipPlan {
@@ -30,12 +32,14 @@ impl Default for OwnershipPlan {
             remind_days: 30,
             notify: false,
             auto_backup: false,
+            telegram_status_enabled: false,
+            telegram_status_interval_hours: 24,
         }
     }
 }
 
 fn invalid() -> StoreError {
-    StoreError::Invalid("用车计划无效：请检查日期、预算和提前提醒天数".into())
+    StoreError::Invalid("用车计划无效：请检查日期、预算、提前提醒天数及 Telegram 推送周期".into())
 }
 
 fn date_start(day: &str) -> Option<i64> {
@@ -59,6 +63,7 @@ impl OwnershipPlan {
     pub fn valid(&self) -> bool {
         self.budget_cents.is_none_or(|cents| (1..=1_000_000_000).contains(&cents))
             && (1..=90).contains(&self.remind_days)
+            && matches!(self.telegram_status_interval_hours, 1 | 3 | 6 | 12 | 24)
             && self.dates().iter().all(|(_, _, date)| date.is_none_or(|day| date_start(day).is_some()))
     }
 

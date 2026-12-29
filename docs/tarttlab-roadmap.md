@@ -20,7 +20,8 @@
 ## Telegram 与 Home Assistant
 
 1. 在通知设置填写 Telegram Bot Token 和 Chat ID（不要提交 Git），启用用车提醒类型及每车用车计划中的推送开关。复用现有通知通道，不新增车辆控制命令。
-2. 现有 MQTT/Home Assistant Discovery 配置按 [MQTT 契约](contracts/mqtt.md) 设置。将 `deploy/home-assistant/nio-low-battery.yaml` 复制至 Home Assistant 配置的 `blueprints/automation/tarttlab/`，重新加载蓝图并创建自动化，选择已发现的电量实体、阈值、延迟与通知动作。模板只读，不发送车辆指令；在实际 HA 实例上验证后再启用。
+2. 定时车况：单辆车统计 → 用车计划 → Telegram 定时车况，默认关闭，周期 1/3/6/12/24 小时（默认 24）。配置既有 Telegram Bot 和 Chat ID，保存计划，守护进程每约 15 分钟检查，可在首次启用后的下一轮发送；后续从成功发送时间起算。仅 Telegram，遵循免打扰及通知类型开关；失败至少 30 分钟后才重试，重启继续读取每车的发送记录，不补发积压时段。只有明确启用的车辆才发送，不额外请求 NIO，不唤醒车辆。电量、标准/实际续航、状态、车锁、累计里程、车内外温度和充电时功率来自本地缓存，缺失显示未知，电量采样过旧或同步失败明确提示，完全无可用车况也会提示。消息含车辆显示名（请勿在名称中填写敏感信息），不含原始车辆 ID、精确位置、Token、VIN 字段或原始错误。请只配置可信私人聊天；Telegram 消息由第三方服务保存。实际发送需守护进程运行、账号有效且设备可连接 Telegram。网络超时等异常可能导致重复通知。
+3. 现有 MQTT/Home Assistant Discovery 配置按 [MQTT 契约](contracts/mqtt.md) 设置。将 `deploy/home-assistant/nio-low-battery.yaml` 复制至 Home Assistant 配置的 `blueprints/automation/tarttlab/`，重新加载蓝图并创建自动化，选择已发现的电量实体、阈值、延迟与通知动作。模板只读，不发送车辆指令；在实际 HA 实例上验证后再启用。
 
 ## 界面
 

@@ -70,7 +70,7 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
         }
         let login = {
             let core = state.core.lock().unwrap();
-            core.session.account().map(|account| account.login.clone())
+            core.session.account().filter(|_| core.session.has_active_account()).map(|account| account.login.clone())
         };
         if let Some(login) = login {
             let profile = login.profile;
@@ -82,7 +82,7 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
                 // Stop if the signed-in account changed while the job was working.
                 let still_active = {
                     let core = state.core.lock().unwrap();
-                    core.session.account().is_some_and(|account| account.login.profile == profile)
+                    core.session.has_active_account() && core.session.account().is_some_and(|account| account.login.profile == profile)
                 };
                 if !still_active { break; }
                 let db_dir = db.clone();
@@ -107,10 +107,13 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
                     if cancel.load(Ordering::Relaxed) { break; }
                     let still_active = {
                         let core = state.core.lock().unwrap();
-                        core.session.account().is_some_and(|account| account.login.profile == profile)
+                        core.session.has_active_account() && core.session.account().is_some_and(|account| account.login.profile == profile)
                     };
                     if !still_active { break; }
                     send_due(&db, &profile, &car.id, &car.name, &plan, &options, now).await;
+                    if plan.telegram_status_enabled {
+                        crate::telegram_status::tick(&db, &profile, &car, &options, &state, &cancel).await;
+                    }
                 }
             }
         }

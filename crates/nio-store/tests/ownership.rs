@@ -10,10 +10,14 @@ fn ownership_plan_is_scoped_validated_and_partially_updated() {
     assert_eq!(store.ownership_plan("p1", "v1").unwrap(), OwnershipPlan::default());
     let initial = store.patch_ownership_plan("p1", "v1", &json!({"budgetCents": 200000, "insuranceDue": "2028-02-29"}), 1).unwrap();
     assert_eq!(initial.budget_cents, Some(200000));
-    let updated = store.patch_ownership_plan("p1", "v1", &json!({"notify": true}), 2).unwrap();
+    assert!(!initial.telegram_status_enabled);
+    assert_eq!(initial.telegram_status_interval_hours, 24);
+    let updated = store.patch_ownership_plan("p1", "v1", &json!({"notify": true, "telegramStatusEnabled": true, "telegramStatusIntervalHours": 6}), 2).unwrap();
     assert_eq!(updated.insurance_due.as_deref(), Some("2028-02-29"));
     assert!(updated.notify);
-    for invalid in [json!({"insuranceDue": "2027-02-29"}), json!({"remindDays": 0}), json!({"budgetCents": -1}), json!({"unknown": true})] {
+    assert!(updated.telegram_status_enabled);
+    assert_eq!(updated.telegram_status_interval_hours, 6);
+    for invalid in [json!({"insuranceDue": "2027-02-29"}), json!({"remindDays": 0}), json!({"budgetCents": -1}), json!({"unknown": true}), json!({"telegramStatusIntervalHours": 0}), json!({"telegramStatusIntervalHours": 2}), json!({"telegramStatusEnabled": "true"})] {
         assert!(store.patch_ownership_plan("p1", "v1", &invalid, 3).is_err());
     }
     assert_eq!(store.ownership_plan("p1", "v1").unwrap(), updated);
