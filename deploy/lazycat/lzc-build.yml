@@ -1,0 +1,3 @@
+manifest: ./lzc-manifest.yml
+contentdir: ./dist/content
+icon: ./dist/icon.png

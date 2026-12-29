@@ -66,4 +66,4 @@
 - `npm ci && npm run typecheck && npm test && npm run build`
 - `cargo fmt --all -- --check && cargo test --workspace`（如格式检查提示，先格式化并复查）。
 - 验证登录、多车辆切换、空数据、暗色模式、真实 Telegram/HA、备份损坏拒绝和同车恢复。不要使用真实车辆数据作为 CI fixture。
-- 草稿 PR 验证后再合并。懒猫微服 LPK、多架构镜像、自动发布与回滚测试仍属后续发布阶段。不修改现有 TARTTNET 或 Cloudflare 服务。
+- 草稿 PR 验证后再合并。懒猫微服 x86_64 本地打包参见 [部署说明](../deploy/lazycat/README.md)。多架构镜像、自动发布与回滚测试仍属后续发布阶段。不修改现有 TARTTNET 或 Cloudflare 服务。
