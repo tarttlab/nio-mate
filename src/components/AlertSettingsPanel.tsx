@@ -3,15 +3,19 @@ import { isMaskedConfigValue } from "../lib/config-mask";
 import { fetchEnvConfig, saveAlertEnv, sendMonthlyReport, type AlertEnv, type MonthlyReportResult } from "../lib/env-config";
 
 const KINDS = [
-  { id: "low_battery", label: "电量偏低", hint: "默认低于 20% 时提醒" },
+  { id: "low_battery", label: "电量偏低", hint: "默认电量 ≤ 20% 且未充电时提醒" },
   { id: "unlocked", label: "车辆未上锁", hint: "停好后门窗已关但没锁车" },
+  { id: "vehicle_started", label: "车辆启动 / 开始行驶", hint: "检测到从停放、充电或换电变为行驶；与守卫退出同时发生时合并消息" },
+  { id: "guard_on", label: "守卫模式开启", hint: "检测到车辆明确上报为开启时，向 Telegram 推送" },
+  { id: "guard_off", label: "守卫模式退出", hint: "仅在守卫开启变为退出时推送，不从车锁状态推断" },
+  { id: "charge_start", label: "开始充电", hint: "每次进入充电状态时向 Telegram 推送一次" },
   { id: "charge_complete", label: "充电完成" },
   { id: "tyre", label: "胎压异常", hint: "车辆上报了胎压才会提醒" },
   { id: "place", label: "到达和离开围栏", hint: "还要在「地理围栏」里为每个地点打开" },
   { id: "milestone", label: "每满 1 万公里" },
   { id: "stock", label: "库存提醒", hint: "只在 Mac 应用发送" },
   { id: "ownership", label: "维保、保险、年检及费用到期", hint: "在每辆车的统计 → 用车计划中设置日期并启用；遵循免打扰" },
-  { id: "telegram_status", label: "Telegram 定时车况", hint: "仅向 Telegram 发送；还需在单辆车的统计 → 用车计划中开启并设置周期" },
+  { id: "telegram_status", label: "Telegram 定时车况", hint: "可选功能，默认关闭；仅在单辆车的统计 → 用车计划中主动启用才会定时发送" },
   { id: "monthly", label: "每月用车月报", hint: "每月 1 日上午 9 点后发送上个月的里程、补能和花费" },
   { id: "rewards", label: "签到与福利结果", hint: "只推送到手机，Mac 应用不弹通知" },
   { id: "update", label: "NIO Mate 新版本", hint: "每天向 GitHub 查询一次；关闭后只在打开「应用更新」时查询" },

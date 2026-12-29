@@ -27,6 +27,7 @@ mod stations;
 pub mod stock_watch;
 pub mod updates;
 pub mod vehicle_alerts;
+mod vehicle_events;
 pub mod vehicle_extra;
 pub mod vehicle_log;
 pub mod vehicle_photos;
