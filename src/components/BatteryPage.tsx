@@ -1,9 +1,11 @@
+import { useState } from "react";
+import { chargeReview, efficiency, parkingReview } from "../lib/energy-review";
 import { speedBands, type TripEnergies } from "../../apps/web/modules/core.js";
 import { batteryChange, chargeHabits, dwellAdvice, getJson, rangeAt, realRange, type BatteryHistory } from "../lib/battery";
 import { mapCoordsFromGcj02 } from "../lib/gcj02";
 import { reachablePlaces, type PlaceHistory } from "../lib/places";
 import { fetchVehicleData } from "../lib/storage";
-import type { DriveRecord, EnergySessionRecord } from "../lib/timeline";
+import type { DriveRecord, EnergySessionRecord, VehicleStateRecord } from "../lib/timeline";
 import { batteryMonthly } from "../lib/ownership-insights";
 import { shanghaiToday } from "../lib/usage";
 import { extractVehicleStatus, isValidGps } from "../lib/vehicle";
@@ -16,7 +18,7 @@ const km = (value: number) => `${number(value)} km`;
 const percent = (value: number | null) => value === null ? "—" : `${number(value)}%`;
 
 async function load() {
-  const [battery, drives, sessions, vehicle, settings, places, energy] = await Promise.all([
+  const [battery, drives, sessions, vehicle, settings, places, energy, parking] = await Promise.all([
     getJson<BatteryHistory>("/api/battery", "battery"),
     getJson<DriveRecord[]>("/api/drives?limit=100000", "drives"),
     getJson<EnergySessionRecord[]>("/api/energy-sessions?limit=500&offset=0", "sessions"),
@@ -25,8 +27,9 @@ async function load() {
     getJson<PlaceHistory>("/api/places", "history"),
     // 连接的服务器版本较旧时没有
     getJson<TripEnergies>("/api/trip-energy", "energy").catch(() => null),
+    getJson<VehicleStateRecord[]>("/api/vehicle-states", "states").catch(() => null),
   ]);
-  return { battery, drives, sessions, speeds: speedBands(energy?.trips ?? []), lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
+  return { parking, battery, drives, sessions, speeds: speedBands(energy?.trips ?? []), lfp: settings.lfpBattery, places, status: vehicle && extractVehicleStatus(vehicle) };
 }
 
 export function BatteryPage({ stamp }: { stamp: unknown }) {
@@ -68,6 +71,7 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
       </> : <p className="empty-state">至少需要 3 次超过 10 km 的行程才能推算。继续开车后会自动出现。</p>}
     </section>
     <div className="stat-charts">
+      <EnergyReview parking={data.parking} sessions={sessions} />
       {reach.length > 0 && <section className="stat-chart">
         <h2>到常去地点</h2>
         <p className="stat-note">从现在的位置出发，按{full ? "近 90 天行程推算的真实续航" : "车辆显示的实际续航"}（满电 {km(fullKm!)}）估算。</p>
@@ -122,4 +126,39 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
       </section>
     </div>
   </div>;
+}
+
+function EnergyReview({ parking, sessions }: { parking: VehicleStateRecord[] | null; sessions: EnergySessionRecord[] }) {
+  const p = parkingReview(parking ?? []);
+  const c = chargeReview(sessions);
+  const [entry, setEntry] = useState("");
+  const [meter, setMeter] = useState("");
+  const rows = sessions.filter(r => r.kind === "charge" && r.endAt && r.endAt > r.startAt && (r.energyKwh ?? 0) > 0);
+  const row = rows.find(r => r.id === entry);
+  const rate = efficiency(row?.energyKwh ?? null, Number(meter));
+  return <>
+    <section className="stat-chart">
+      <h2>停车与守卫耗电</h2>
+      {parking === null ? <p role="alert">停车记录读取失败</p> : <>
+        <p>{p.count ? `已结束的停车共 ${p.count} 次，${p.hours.toFixed(1)} 小时，累计下降 ${p.loss.toFixed(1)} 个百分点` : "暂无有效停车样本"}</p>
+        <p>{p.daily === null ? "累计满 12 小时后显示日均损耗" : `折合每天下降 ${p.daily.toFixed(2)} 个百分点`}</p>
+        <p>{p.guardHours ? `守卫开启期间共 ${p.guardHours.toFixed(1)} 小时，净下降 ${p.guardLoss.toFixed(1)} 个百分点` : "暂无连续守卫样本"}</p>
+        <p className="stat-note">排除已检测到移动的停车记录。守卫仅统计相邻采样间隔不超过一小时、里程相同且两端均开启的区间，包含同期其他用电。</p>
+      </>}
+    </section>
+    <section className="stat-chart ownership-form">
+      <h2>充电成本与效率</h2>
+      <p>已知费用 {c.cost == null ? "—" : "¥" + c.cost.toFixed(2)} · 缺少人民币费用 {c.missing} 笔</p>
+      <p>均价 {c.unitPrice == null ? "—" : "¥" + c.unitPrice.toFixed(2) + "/kWh"} · 平均功率 {c.averageKw == null ? "—" : c.averageKw.toFixed(2) + " kW"}</p>
+      <p className="stat-note">取已载入的最多 500 条补能记录中已结束的充电。均价只统计费用和电量齐全的记录。</p>
+      {rows.length > 0 && <>
+        <label>选择充电记录<select value={entry} onChange={e => { setEntry(e.target.value); setMeter(""); }}>
+          <option value="">请选择</option>{rows.map(r => <option key={r.id} value={r.id}>{new Date(r.startAt).toLocaleString("zh-CN")} · {r.energyKwh!.toFixed(2)} kWh</option>)}
+        </select></label>
+        {row && <label>同次充电桩计量（kWh）<input type="number" min="0" step="any" value={meter} onChange={e => setMeter(e.target.value)} /></label>}
+        {row && meter && <p role="status">{rate == null ? "请核对输入，桩端电量应不小于估算入电量" : `估算效率 ${rate.toFixed(1)}%`}</p>}
+        <p className="stat-note">估算入电量除以桩端计量。电量采样和容量估算会产生误差，桩端输入仅本页试算。</p>
+      </>}
+    </section>
+  </>;
 }

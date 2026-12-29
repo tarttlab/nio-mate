@@ -60,6 +60,7 @@ async fn send_due(db: &std::path::Path, profile: &str, vehicle: &str, car_name: 
 pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<AtomicBool>) {
     let db = config.data_dir.join("data");
     let mut backed = HashSet::new();
+    let mut failed = HashSet::new();
     let mut last_day = String::new();
     while !cancel.load(Ordering::Relaxed) {
         let now = current_timestamp();
@@ -103,13 +104,27 @@ pub(crate) async fn run(config: DaemonConfig, state: Arc<AppState>, cancel: Arc<
                     Some((plan, successful))
                 }).await;
                 if let Ok(Some((plan, successful))) = result {
-                    if successful { backed.insert(key); }
+                    if successful { backed.insert(key.clone()); }
                     if cancel.load(Ordering::Relaxed) { break; }
                     let still_active = {
                         let core = state.core.lock().unwrap();
                         core.session.has_active_account() && core.session.account().is_some_and(|account| account.login.profile == profile)
                     };
                     if !still_active { break; }
+                    if !plan.auto_backup {
+                        failed.remove(&key);
+                    } else if options.rules.wants("backup_failure") && options.rules.quiet_ms(now) == 0 {
+                        let ok = backed.contains(&key);
+                        if ok == failed.contains(&key) {
+                            let title = if ok { "自动备份已恢复" } else { "自动备份失败" };
+                            let body = if ok { "本日快照已通过读取校验。" } else { "请检查可用空间、目录权限和备份大小。下一轮将重试。" };
+                            let dir = crate::vehicle_extra::resolve_extra_data_dir(&db, &profile, Some(&car.id));
+                            let mut alerts = options.clone();
+                            alerts.car = Some(car.name.clone());
+                            crate::vehicle_alerts::dispatch(&dir, title, body, now, &alerts);
+                            if ok { failed.remove(&key); } else { failed.insert(key.clone()); }
+                        }
+                    }
                     send_due(&db, &profile, &car.id, &car.name, &plan, &options, now).await;
                     if plan.telegram_status_enabled {
                         crate::telegram_status::tick(&db, &profile, &car, &options, &state, &cancel).await;

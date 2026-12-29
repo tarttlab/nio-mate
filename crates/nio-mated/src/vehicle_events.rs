@@ -32,6 +32,8 @@ struct Events {
     parked: Option<Observation>,
     warned_windows: [bool; 5],
     fault_sent: bool,
+    drain: Option<(i64, f64, f64)>,
+    drain_sent: bool,
 }
 
 fn read_number(block: &Value, key: &str) -> Option<f64> {
@@ -119,9 +121,53 @@ impl Events {
         (last.active && current.active && count > before).then(|| count - before)
     }
 
+    // One baseline per stationary session. Never bridge an unknown, moving or charging sample.
+    fn drain_loss(&mut self, status: &Value, now: i64) -> Option<f64> {
+        let soc = &status["soc_status"];
+        let ext = &status["exterior_status"];
+        let previous = self.drain.take();
+        let point = (|| {
+            if !matches!(read_number(ext, "vehicle_state"), Some(2.0 | 3.0))
+                || !matches!(read_number(soc, "charge_state"), Some(0.0 | 2.0)) {
+                return None;
+            }
+            let at = reading(soc, "soc", now, |_| Some(true))?.sampled_at?;
+            if now - at > 30 * 60_000 { return None; }
+            let level = read_number(soc, "soc").filter(|v| (0.0..=100.0).contains(v))?;
+            let km = read_number(ext, "mileage").filter(|v| *v >= 0.0)?;
+            Some((at, level, km))
+        })();
+        let Some((at, level, km)) = point else {
+            if matches!(read_number(ext, "vehicle_state"), Some(1.0 | 4.0))
+                || read_number(soc, "charge_state") == Some(1.0) { self.drain_sent = false; }
+            return None;
+        };
+        self.drain = point;
+        let (start, initial, mileage) = previous?;
+        if at <= start { self.drain = previous; return None; }
+        if km != mileage || level > initial {
+            self.drain_sent = false;
+            return None;
+        }
+        if at - start > 6 * 3_600_000 { return None; }
+        self.drain = previous;
+        let loss = initial - level;
+        (at - start >= 30 * 60_000 && loss >= 5.0 && !self.drain_sent).then_some(loss)
+    }
+
     fn safety(&mut self, status: &Value, now: i64, rules: &AlertRules) -> Vec<VehicleAlert> {
         let mut alerts = Vec::new();
         let quiet = rules.quiet_ms(now) > 0;
+        if let Some(loss) = self.drain_loss(status, now) {
+            if !quiet && rules.wants("parking_drain") {
+                self.drain_sent = true;
+                alerts.push(VehicleAlert {
+                    key: "parking_drain", title: "停车电量下降较快",
+                    body: format!("停车采样区间内下降 {loss:.1} 个百分点，请核实用电情况。\n{}", details(status, now)),
+                    cooldown_ms: None,
+                });
+            }
+        }
         let increase = self.guard_increase(status, now);
         if let Some(delta) = increase.filter(|_| !quiet && rules.wants("guard_warning")) {
             alerts.push(VehicleAlert {
@@ -347,6 +393,24 @@ mod tests {
         for secret in ["31.123456", "121.123456", "PRIVATE-VIN", "PRIVATE-TOKEN"] {
             assert!(!result[0].body.contains(secret));
         }
+    }
+
+    #[test]
+    fn stationary_drop_requires_matching_mileage_and_a_fresh_sample() {
+        let mut state = Events::default();
+        let mut poll = |minutes: i64, soc: i64, mileage: i64| {
+            let at = NOW + minutes * 60_000;
+            let mut s = status(2, 0, 2);
+            s["soc_status"]["sample_time"] = json!(at);
+            s["soc_status"]["soc"] = Value::from(soc);
+            s["exterior_status"]["mileage"] = Value::from(mileage);
+            state.observe(&s, at, &AlertRules::default())
+        };
+        assert!(poll(0, 80, 100).is_empty());
+        assert!(poll(30, 74, 110).is_empty());
+        assert!(poll(40, 69, 110).is_empty());
+        assert_eq!(keys(&poll(60, 69, 110)), ["parking_drain"]);
+        assert!(poll(90, 68, 110).is_empty());
     }
 
     #[test]

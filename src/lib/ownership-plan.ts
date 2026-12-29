@@ -9,6 +9,7 @@ export interface OwnershipPlan {
   remindDays: number;
   notify: boolean;
   autoBackup: boolean;
+  telegramQueries: boolean;
   telegramStatusEnabled: boolean;
   telegramStatusIntervalHours: number;
 }
@@ -21,7 +22,7 @@ async function requestPlan(key: string, patch?: Partial<OwnershipPlan>): Promise
   });
   const body = await res.json().catch(() => ({})) as { ok?: boolean; plan?: OwnershipPlan; error?: string };
   if (!res.ok || !body.ok || !body.plan) throw new Error(body.error ?? "无法读取或保存用车计划");
-  return { ...body.plan, telegramStatusEnabled: body.plan.telegramStatusEnabled ?? false,
+  return { ...body.plan, telegramQueries: body.plan.telegramQueries ?? false, telegramStatusEnabled: body.plan.telegramStatusEnabled ?? false,
     telegramStatusIntervalHours: body.plan.telegramStatusIntervalHours ?? 24 };
 }
 

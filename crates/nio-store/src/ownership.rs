@@ -17,6 +17,7 @@ pub struct OwnershipPlan {
     pub remind_days: u32,
     pub notify: bool,
     pub auto_backup: bool,
+    pub telegram_queries: bool,
     pub telegram_status_enabled: bool,
     pub telegram_status_interval_hours: u32,
 }
@@ -32,6 +33,7 @@ impl Default for OwnershipPlan {
             remind_days: 30,
             notify: false,
             auto_backup: false,
+            telegram_queries: false,
             telegram_status_enabled: false,
             telegram_status_interval_hours: 24,
         }

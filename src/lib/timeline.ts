@@ -78,6 +78,8 @@ export interface VehicleStateRecord {
   moved: boolean;
   /** null 表示没有记录 */
   guarded: boolean | null;
+  guardMs?: number;
+  guardLoss?: number;
 }
 
 export interface TimelineItem {

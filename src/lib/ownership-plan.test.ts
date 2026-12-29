@@ -38,6 +38,7 @@ test("older plan responses default to notifications off; rejected saves report f
   try {
     const legacy = await readPlan("car-a");
     assert.equal(legacy.telegramStatusEnabled, false);
+    assert.equal(legacy.telegramQueries, false);
     assert.equal(legacy.telegramStatusIntervalHours, 24);
     globalThis.fetch = async () => Response.json({ ok: false, error: "周期无效" }, { status: 400 });
     await assert.rejects(() => savePlan("car-a", { telegramStatusIntervalHours: 2 }), /周期无效/);

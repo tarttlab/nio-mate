@@ -291,3 +291,162 @@ mod tests {
         assert_eq!(sample_time(&json!(NOW / 1000), NOW), Some(NOW));
     }
 }
+
+const HELP: &str = "/status 车况 · /battery 电量 · /charge 充电 · /guard 守卫 · /lock 车锁 · /mileage 里程 · /cost 本月补能费用 · /health 最近同步";
+
+fn command<'a>(message: &'a Value, owner: i64, since: i64, now: i64) -> Option<&'a str> {
+    let date = message["date"].as_i64()?;
+    if owner <= 0 || message["chat"]["type"] != "private"
+        || message["chat"]["id"].as_i64() != Some(owner)
+        || message["from"]["id"].as_i64() != Some(owner)
+        || message["from"]["is_bot"] != false
+        || message.get("forward_origin").is_some()
+        || date < since || date < now - 90 || date > now + 5
+    { return None; }
+    match message["text"].as_str()?.trim() {
+        cmd @ ("/help" | "/start" | "/status" | "/battery" | "/charge" | "/guard" |
+            "/lock" | "/mileage" | "/cost" | "/health") => Some(cmd),
+        _ => None,
+    }
+}
+
+fn answer(db: &Path, profile: &str, id: &str, cmd: &str, now: i64) -> Option<String> {
+    let store = Store::open_data_dir(db).ok()?;
+    if !store.ownership_plan(profile, id).ok()?.telegram_queries { return None; }
+    if matches!(cmd, "/help" | "/start") { return Some(HELP.to_string()); }
+    if cmd == "/cost" {
+        let stats = store.vehicle_statistics(profile, id, now).ok()?;
+        let day = local_day_key(now, SHANGHAI_OFFSET_MS);
+        let bills: Vec<_> = stats.bills.iter().filter(|b| b.day.starts_with(&day[..7])).collect();
+        let prices: Vec<_> = bills.iter().filter_map(|b| b.cost).collect();
+        let total = if prices.is_empty() { "未知".into() } else { format!("¥{:.2}", prices.iter().sum::<f64>()) };
+        return Some(format!("本月已知充换电费用 {total}，缺少金额 {} 笔", bills.len() - prices.len()));
+    }
+    let dir = crate::vehicle_extra::resolve_extra_data_dir(db, profile, Some(id));
+    let fetch = read_json(&dir.join("last-fetch.json"));
+    if cmd == "/health" {
+        let at = sample_time(&fetch["at"], now).map(time_text).unwrap_or_else(|| "时间未知".into());
+        let result = match fetch["ok"].as_bool() { Some(true) => "成功", Some(false) => "失败", _ => "未知" };
+        return Some(format!("最近同步：{result} · {at}"));
+    }
+    let data = read_json(&dir.join("vehicle.json"));
+    if !nio_fetch::matches_vehicle(&data, id, false) { return None; }
+    if cmd == "/status" { return Some(report(id, &data, &fetch, now)); }
+    let s = &data["data"]["status"];
+    let soc = &s["soc_status"];
+    let value = match cmd {
+        "/battery" => format!("电量 {} · 实际续航 {}", reading(&soc["soc"],0.0,100.0,"%",1),
+            reading(&soc["remaining_actual_range"],0.0,3000.0," km",0)),
+        "/charge" => match number(&soc["charge_state"]) {
+            Some(1.0) => format!("充电中 · {}", reading(&soc["charging_power"],0.0,1e6," W",0)),
+            Some(0.0) => "未充电".into(), Some(2.0) => "充电完成".into(),
+            Some(3.0) => "充电故障".into(), _ => "充电状态未知".into(),
+        },
+        "/guard" => match number(&s["offcar_mode_status"]["defender_mode"]) {
+            Some(v) if v >= 2.0 && v.fract() == 0.0 => "守卫已开启",
+            Some(0.0 | 1.0) => "守卫已退出", _ => "守卫状态未知",
+        }.to_string(),
+        "/lock" => match number(&s["door_status"]["vehicle_lock_status"]) {
+            Some(1.0) => "已上锁", Some(0.0) => "未上锁", _ => "车锁状态未知",
+        }.to_string(),
+        "/mileage" => format!("累计里程 {}", reading(&s["exterior_status"]["mileage"],0.0,1e7," km",1)),
+        _ => return None,
+    };
+    let at = sample_time(&soc["sample_time"], now).map(time_text).unwrap_or_else(|| "未知".into());
+    Some(format!("缓存记录 · {value}\n电量采样时间：{at}\n请以车辆实际状态为准"))
+}
+
+fn selected(state: &AppState) -> Option<(String, String)> {
+    let core = state.core.lock().ok()?;
+    if !core.session.has_active_account() { return None; }
+    let login = &core.session.account()?.login;
+    let id = login.vehicle_id.clone()?;
+    login.cars.iter().any(|c| c.id == id).then(|| (login.profile.clone(), id))
+}
+
+fn bot(config: &crate::DaemonConfig, profile: &str) -> Option<Channel> {
+    let env = crate::change::job_env(&crate::fetch::env_file_path(config, profile));
+    crate::push::channels(|key| env.get(key).cloned()).into_iter()
+        .find(|c| matches!(c, Channel::Telegram { .. }))
+}
+
+/// A dedicated bot only. Never remove webhooks or process commands queued before activation.
+pub(crate) async fn queries(config: crate::DaemonConfig, state: std::sync::Arc<AppState>,
+    cancel: std::sync::Arc<AtomicBool>) {
+    let Ok(client) = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(25)).build() else { return };
+    let db = config.data_dir.join("data");
+    let mut previous = None;
+    let mut offset = 0_i64;
+    let mut since = 0_i64;
+    while !cancel.load(Ordering::Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let Some(scope) = selected(&state) else { previous = None; continue };
+        let Some(channel) = bot(&config, &scope.0) else { previous = None; continue };
+        let Channel::Telegram { origin, token, chat } = &channel else { continue };
+        let Ok(owner) = chat.parse::<i64>() else { continue };
+        if owner <= 0 || origin.trim_end_matches('/') != "https://api.telegram.org"
+            || !token.contains(':') || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b":-_".contains(&b))
+        { continue; }
+        let path = db.clone();
+        let (p, v) = scope.clone();
+        let enabled = tokio::task::spawn_blocking(move || {
+            Store::open_data_dir(&path).and_then(|s| s.ownership_plan(&p, &v))
+                .is_ok_and(|plan| plan.telegram_queries)
+        }).await.unwrap_or(false);
+        if !enabled {
+            previous = None;
+            tokio::time::sleep(std::time::Duration::from_secs(25)).await;
+            continue;
+        }
+        let identity = (scope.clone(), channel.clone());
+        if previous.as_ref() != Some(&identity) {
+            previous = Some(identity);
+            since = current_timestamp() / 1000 + 1;
+            offset = 0;
+        }
+        let url = format!("https://api.telegram.org/bot{token}/getUpdates");
+        let response = client.post(url).json(&serde_json::json!({
+            "offset":offset,"timeout":15,"limit":30,"allowed_updates":["message"]
+        })).send().await;
+        let Ok(res) = response else { continue };
+        if !res.status().is_success() {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            continue;
+        }
+        let Ok(body) = res.json::<Value>().await else { continue };
+        let Some(updates) = body["result"].as_array() else { continue };
+        for update in updates {
+            let Some(seq) = update["update_id"].as_i64() else { continue };
+            if seq < offset { continue; }
+            offset = seq.saturating_add(1);
+            let now = current_timestamp();
+            let Some(cmd) = command(&update["message"], owner, since, now / 1000) else { continue };
+            let (p, v) = scope.clone();
+            let path = db.clone();
+            let cmd = cmd.to_string();
+            let Ok(Some(reply)) = tokio::task::spawn_blocking(move || answer(&path, &p, &v, &cmd, now)).await else { continue };
+            if cancel.load(Ordering::Relaxed) || selected(&state).as_ref() != Some(&scope)
+                || bot(&config, &scope.0).as_ref() != Some(&channel) { break; }
+            let _ = channel.send("NIO Mate · 当前车辆", &reply, "query", now).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod query_tests {
+    use super::*;
+    #[test]
+    fn private_owner_only_and_no_control_commands() {
+        let mut msg = serde_json::json!({"date":100,"chat":{"type":"private","id":7},
+            "from":{"id":7,"is_bot":false},"text":"/guard"});
+        assert_eq!(command(&msg, 7, 80, 110), Some("/guard"));
+        assert_eq!(command(&msg, 8, 80, 110), None);
+        assert_eq!(command(&msg, 7, 101, 110), None);
+        msg["text"] = Value::from("/unlock");
+        assert_eq!(command(&msg, 7, 80, 110), None);
+        msg["text"] = Value::from("/lock");
+        msg["chat"]["type"] = Value::from("group");
+        assert_eq!(command(&msg, 7, 80, 110), None);
+    }
+}

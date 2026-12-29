@@ -74,6 +74,10 @@ export function MonthlyBudget({ stats, today, cars, vehicleKey }: { stats: Vehic
           onChange={event => { setPlan({ ...plan, notify: event.target.checked }); setMessage(""); }} />启用到期推送（沿用通知渠道及免打扰设置）</label>
         <label className="ownership-check"><input type="checkbox" checked={plan.autoBackup} disabled={busy}
           onChange={event => { setPlan({ ...plan, autoBackup: event.target.checked }); setMessage(""); }} />每日数据库自动备份（保留 7 个轮换槽）</label>
+        <h3>Telegram 只读查询</h3>
+        <label className="ownership-check"><input type="checkbox" checked={plan.telegramQueries} disabled={busy}
+          onChange={event => { setPlan({ ...plan, telegramQueries: event.target.checked }); setMessage(""); }} />允许已配置的私人聊天查询当前车辆</label>
+        <p className="stat-note">仅当前选中车辆响应。请使用专用 Bot 和本人数字 Chat ID，不能与其他接收消息的程序共用。发送 /help 查看指令。</p>
         <h3>Telegram 定时车况</h3>
         <label className="ownership-check"><input type="checkbox" checked={plan.telegramStatusEnabled} disabled={busy}
           onChange={event => { setPlan({ ...plan, telegramStatusEnabled: event.target.checked }); setMessage(""); }} />自动发送当前车辆状态</label>
