@@ -3,6 +3,8 @@ import { isMaskedConfigValue } from "../lib/config-mask";
 import { fetchEnvConfig, saveAlertEnv, sendMonthlyReport, type AlertEnv, type MonthlyReportResult } from "../lib/env-config";
 
 const KINDS = [
+  { id: "sync_failure", label: "车况同步失败与恢复", hint: "连续 3 次失败时通过 Telegram 提醒，恢复后通知一次" },
+  { id: "sync_stale", label: "电量采样滞后与恢复", hint: "连续两次读取的电量采样均已满 12 小时时通过 Telegram 提醒，车辆休眠也可能导致采样滞后" },
   { id: "low_battery", label: "电量偏低", hint: "默认电量 ≤ 20% 且未充电时提醒" },
   { id: "unlocked", label: "车辆未上锁", hint: "驻车且未锁车，未检测到车门打开" },
   { id: "vehicle_started", label: "车辆启动 / 开始行驶", hint: "检测到从停放、充电或换电变为行驶；与守卫退出同时发生时合并消息" },

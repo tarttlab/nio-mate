@@ -14,6 +14,7 @@ pub mod login;
 pub mod monthly_report;
 mod ownership;
 mod telegram_status;
+mod sync_health;
 mod recovery;
 pub mod mqtt;
 mod nio_trips;
