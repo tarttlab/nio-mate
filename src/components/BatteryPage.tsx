@@ -4,6 +4,7 @@ import { mapCoordsFromGcj02 } from "../lib/gcj02";
 import { reachablePlaces, type PlaceHistory } from "../lib/places";
 import { fetchVehicleData } from "../lib/storage";
 import type { DriveRecord, EnergySessionRecord } from "../lib/timeline";
+import { batteryMonthly } from "../lib/ownership-insights";
 import { shanghaiToday } from "../lib/usage";
 import { extractVehicleStatus, isValidGps } from "../lib/vehicle";
 import { Bars, HourChart, LineChart, useLoaded } from "./SimpleCharts";
@@ -75,13 +76,20 @@ export function BatteryPage({ stamp }: { stamp: unknown }) {
           <small>{measured ? "" : "约 "}{km(distance)}{measured ? "" : "（按直线估算）"} · {oneWay < 0 ? "电量不够到达" : `单程剩 ${Math.round(oneWay)}% · 往返${roundTrip < 0 ? "电量不够" : `剩 ${Math.round(roundTrip)}%`}`}</small></li>)}</ol>
       </section>}
       <section className="stat-chart">
-        <h2>电池健康</h2>
+        <h2>标准续航变化</h2>
         {change ? <p className="battery-change"><strong>{km(change.last)}</strong><span className="stat-note">
           最近一周的满电标准续航；{change.since} 时为 {km(change.first)}，{Math.abs(change.last / change.first - 1) < 0.005 ? "基本没有变化"
             : `${change.last > change.first ? "增加" : "减少"} ${number(Math.abs(change.last / change.first - 1) * 100, 1)}%`}</span></p>
           : <p className="stat-note">{swaps.length ? "换电后电池不同，只比较最近一次换电之后的数据；" : ""}满 14 天记录后显示变化。</p>}
         {days.length > 1 && <LineChart title="满电标准续航" format={km} marks={swaps} markLabel="换电"
           points={days.map(row => ({ label: row.day, value: row.fullRangeKm! }))} />}
+      </section>
+      <section className="stat-chart">
+        <h2>近 12 个月电池趋势</h2>
+        <p className="stat-note">满电标准续航的月度中位数，至少 3 天有效记录；换电会改变电池，不能将此趋势视为 SOH（电池健康度）。换电次数以已同步记录为准。</p>
+        <div className="insights-table"><table><thead><tr><th>月份</th><th>续航中位数</th><th>样本天数</th><th>换电次数</th></tr></thead>
+          <tbody>{batteryMonthly(battery.days, swaps, shanghaiToday()).map(row => <tr key={row.month}><td>{row.month}</td><td>{row.median === null ? "—" : km(row.median)}</td><td>{row.samples}</td><td>{row.swaps}</td></tr>)}</tbody>
+        </table></div>
       </section>
       {speeds.length > 1 && <section className="stat-chart">
         <h2>车速和电耗</h2>

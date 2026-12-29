@@ -54,17 +54,21 @@ export function saveFile(name: string, file: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export async function downloadBackup(): Promise<number> {
-  const res = await localFetch("/api/backup");
-  const data = (await res.json()) as BackupBundle;
+export async function downloadBackup(automatic = false): Promise<{ count: number; verified: boolean; exportedAt: number }> {
+  const res = await localFetch("/api/backup?" + (automatic ? "automatic=1" : "verified=1"));
+  const data = (await res.json()) as BackupBundle & { payload?: string; sha256?: string };
   if (!res.ok || !data.ok) throw new Error(data.error ?? `导出失败 (${res.status})`);
+  const verified = data.format === "nio-mate-verified-backup";
+  if (automatic && !verified) throw new Error("当前服务器不支持已校验自动备份");
+  const bundle = verified && typeof data.payload === "string" ? JSON.parse(data.payload) as BackupBundle : data;
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
-  saveFile(`nio-mate-backup-${stamp}.json`, blob);
-  return Object.keys(data.files ?? {}).length;
+  saveFile(`nio-mate-${automatic ? "automatic-" : ""}backup-${stamp}.json`, blob);
+  return { count: Object.keys(bundle.files ?? {}).length, verified, exportedAt: bundle.exportedAt };
 }
 
 export async function restoreBackup(file: File): Promise<string[]> {
+  if (file.size > 64_000_000) throw new Error("备份文件超过 64 MB");
   let parsed: unknown;
   try {
     parsed = JSON.parse(await file.text());

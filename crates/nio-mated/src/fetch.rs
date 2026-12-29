@@ -1240,6 +1240,11 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         state.clone(),
         cancel.clone(),
     ));
+    let _ownership = tokio::spawn(crate::ownership::run(
+        config.clone(),
+        state.clone(),
+        cancel.clone(),
+    ));
     let _monthly_report = tokio::spawn(crate::monthly_report::run(
         config.clone(),
         state.clone(),

@@ -12,6 +12,8 @@ pub mod fetch_log;
 mod fuel_prices;
 pub mod login;
 pub mod monthly_report;
+mod ownership;
+mod recovery;
 pub mod mqtt;
 mod nio_trips;
 pub mod persist;

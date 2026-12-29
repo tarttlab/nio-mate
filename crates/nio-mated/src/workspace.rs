@@ -867,6 +867,20 @@ impl DaemonWorkspace {
             return None;
         }
         if request.method == "GET" {
+            let mode = url::form_urlencoded::parse(request.query.as_bytes())
+                .find(|(key, value)| (key == "automatic" || key == "verified") && value == "1")
+                .map(|(key, _)| key.into_owned());
+            if mode.as_deref() == Some("automatic") {
+                let latest = request.scope.as_ref().and_then(|scope| {
+                    let profile = nio_core::canonical_profile(Some(&scope.profile));
+                    let vehicle = scope.vehicle_id.as_deref()?;
+                    crate::recovery::latest(&self.data_dir, profile, vehicle)
+                });
+                return Some(match latest {
+                    Some(data) => json_response(200, data),
+                    None => json_response(404, json!({"ok": false, "error": "此车辆暂无可校验的自动备份"})),
+                });
+            }
             let mut files = Map::new();
             for (name, path) in self.backup_targets(request) {
                 let Ok(meta) = std::fs::metadata(&path) else {
@@ -892,17 +906,17 @@ impl DaemonWorkspace {
                     ));
                 }
             };
-            return Some(json_response(
-                200,
-                json!({
-                    "ok": true,
-                    "format": "nio-mate-backup",
-                    "version": 2,
-                    "exportedAt": now_ms(),
-                    "files": Value::Object(files),
-                    "database": database
-                }),
-            ));
+            let bundle = json!({
+                "ok": true, "format": "nio-mate-backup", "version": 2, "exportedAt": now_ms(),
+                "files": Value::Object(files), "database": database
+            });
+            if mode.as_deref() == Some("verified") {
+                return Some(match crate::recovery::seal(&bundle) {
+                    Ok(verified) => json_response(200, verified),
+                    Err(error) => json_response(400, json!({"ok": false, "error": error})),
+                });
+            }
+            return Some(json_response(200, bundle));
         }
         if request.method == "POST" {
             if request.body.len() > MAX_BACKUP_BYTES {
@@ -911,7 +925,17 @@ impl DaemonWorkspace {
                     json!({"ok": false, "error": "备份文件过大"}),
                 ));
             }
-            let Ok(Value::Object(body)) = serde_json::from_slice::<Value>(&request.body) else {
+            let parsed: Value = match serde_json::from_slice(&request.body) {
+                Ok(value) => value,
+                Err(_) => return Some(json_response(400, json!({"ok": false, "error": "备份格式不正确"}))),
+            };
+            let parsed = if parsed["format"] == "nio-mate-verified-backup" || parsed.get("sha256").is_some() || parsed.get("payload").is_some() {
+                match crate::recovery::unseal(&parsed) {
+                    Ok(bundle) => bundle,
+                    Err(error) => return Some(json_response(400, json!({"ok": false, "error": error}))),
+                }
+            } else { parsed };
+            let Value::Object(body) = parsed else {
                 return Some(json_response(
                     400,
                     json!({"ok": false, "error": "备份格式不正确"}),

@@ -1,0 +1,42 @@
+blueprint:
+  name: NIO Mate - low battery reminder
+  description: >
+    Select the battery percentage sensor discovered by NIO Mate via MQTT.
+    Sends only the actions you configure; never issues vehicle commands.
+  domain: automation
+  input:
+    battery_sensor:
+      name: Vehicle battery percentage
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: battery
+    threshold:
+      name: Battery threshold (%)
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    delay:
+      name: Sustained low battery (minutes)
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: min
+    notify_action:
+      name: Notification actions
+      selector:
+        action: {}
+triggers:
+  - trigger: numeric_state
+    entity_id: !input battery_sensor
+    below: !input threshold
+    for:
+      minutes: !input delay
+actions: !input notify_action
+mode: single

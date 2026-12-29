@@ -133,6 +133,7 @@ fn all_statistics(
         .into_iter()
         .map(|(id, car)| {
             Ok(json!({
+                "key": nio_auth::vehicle_key(profile, &id),
                 "name": car.map(|car| &car.name),
                 "model": car.and_then(|car| car.model.as_ref()),
                 "selected": id == selected,
@@ -900,6 +901,25 @@ impl StoreWorkspace {
                 Ok(None) => not_found(),
                 Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
             };
+        }
+        if path == "/api/ownership-plan" {
+            if method == "GET" {
+                return match store.ownership_plan(profile, vehicle) {
+                    Ok(plan) => json_response(200, json!({"ok": true, "plan": plan})),
+                    Err(err) => json_response(500, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            if method == "PUT" {
+                let patch: Value = match serde_json::from_slice(&request.body) {
+                    Ok(value) => value,
+                    Err(_) => return json_response(400, json!({"ok": false, "error": "请求格式不正确"})),
+                };
+                return match store.patch_ownership_plan(profile, vehicle, &patch, now_ms()) {
+                    Ok(plan) => json_response(200, json!({"ok": true, "plan": plan})),
+                    Err(err) => json_response(400, json!({"ok": false, "error": err.to_string()})),
+                };
+            }
+            return json_response(405, json!({"ok": false, "error": "method_not_allowed"}));
         }
         if path == "/api/car-settings" {
             if method == "GET" {

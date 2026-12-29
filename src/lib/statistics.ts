@@ -110,6 +110,7 @@ export interface PeriodStatistics {
 }
 
 export interface VehicleEntry {
+  key?: string;
   name: string;
   model?: string | null;
   selected: boolean;
