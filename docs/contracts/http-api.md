@@ -298,3 +298,13 @@ D3（侧功能去留）与 D7（legacy `deploy/` 去留）的冻结结论如下�
 - **自动化守卫**：`scripts/http-contract.test.ts` 解析 `scripts/app-server.ts`（含 `scripts/stock-watch-api.ts`、`scripts/vehicle-photos.ts`、`scripts/card-layout-api.ts`、`scripts/env-config-api.ts`）与 `apps/session/server.ts` 的路由字面量、前缀和路径正则，并与本清单、OpenAPI 路径 / 方法、文档中的请求体上限常量交叉校验。新增未登记的字面量路由、删除已登记路由、OpenAPI 漂移或上限常量改动都会使测试失败；此时必须在同一变更中更新契约与 ADR（如属破坏性变更）。
 - **Volatile 字段**：`at`、`exportedAt`、`createdAt`、`updatedAt`、`modifiedAt`、`mtime` 及 `fetch-log` 的运行时条目属于时钟 / 运行态数据；影子比对按 `docs/rust-tauri-migration-plan.md` §4.8 的 volatile 规则归一化后再比较。
 - **D7 legacy**：`scripts/fetch-all.ts --serve`、`deploy/nginx.conf`、`deploy/qnap-*.sh` 不在本契约的兼容承诺内。`deploy/` 旧文件已删除；`--serve` 仅保留给本地前端开发使用。
+
+
+## TARTTLAB Fork：用车计划与校验备份
+
+- `GET /api/ownership-plan`：返回 `{ok:true,plan:{budgetCents,serviceDue,insuranceDue,inspectionDue,expenseDue,remindDays,notify,autoBackup,telegramStatusEnabled,telegramStatusIntervalHours}}`。金额为人民币分，日期为北京时间 YYYY-MM-DD 或 null；默认 30 天提前提醒、推送及自动备份均关闭。
+- `PUT /api/ownership-plan`：仅更新给出的已知字段；null 可清除预算和日期。提前 1–90 天，正数预算最多 1000 万元。Telegram 定时车况默认关闭，发送周期仅允许 1、3、6、12、24 小时（默认 24），每车独立。沿用原有身份认证、同源与当前车辆约束。
+- `GET /api/statistics?vehicles=all` 每辆车追加不含原始 ID 的既有寻址 key，供界面检查当前车辆是否切换。
+- `GET /api/backup?verified=1` 返回 SHA-256 封装（format nio-mate-verified-backup, version 1, sha256, payload）；payload 为原始 v2 JSON 字符串，校验对象是其 UTF-8 字节。
+- `GET /api/backup?automatic=1` 返回最近可验证的当前车数据库备份；无可用文件时 404。默认无参数导出不变；自动备份只包含数据库，不含额外 JSON、照片和登录凭据。
+- `POST /api/backup` 支持校验封装或现有 v1/v2；封装失败在任何写入前拒绝。v2 数据库事务和账号/车辆归属验证保持不变，额外文件仍沿用旧版恢复行为。SHA-256 并非加密或签名，不能验证恶意替换。仅恢复可信来源的文件。

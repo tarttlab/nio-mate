@@ -87,12 +87,13 @@ export function StorageFilesPanel({
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const handleExport = async () => {
+  const handleExport = async (automatic = false) => {
     setBackupBusy(true);
     setBackupMsg(null);
     try {
-      const count = await downloadBackup();
-      setBackupMsg(`已导出数据库和 ${count} 个数据文件`);
+      const result = await downloadBackup(automatic);
+      setBackupMsg(automatic ? `已下载最近的自动数据库备份 · ${fmtTime(result.exportedAt)}`
+        : `已导出数据库和 ${result.count} 个数据文件${result.verified ? "（SHA-256 校验格式）" : "（旧版无校验格式）"}`);
     } catch (err) {
       setBackupMsg(err instanceof Error ? err.message : "导出失败");
     } finally {
@@ -102,7 +103,7 @@ export function StorageFilesPanel({
 
   const handleRestore = async (file: File | undefined) => {
     if (!file) return;
-    if (!confirm("恢复备份会用备份里的内容覆盖当前车辆的同一条记录，备份之后新增的行程和充电会保留。不影响登录和配置 Token。确定继续？")) return;
+    if (!confirm("恢复备份会用备份里的内容覆盖当前车辆的同一条记录，备份之后新增的行程和充电会保留。不影响登录和配置 Token。确定继续？")) { if (fileInput.current) fileInput.current.value = ""; return; }
     setBackupBusy(true);
     setBackupMsg(null);
     try {
@@ -122,11 +123,15 @@ export function StorageFilesPanel({
       <div className="storage-backup">
         <div>
           <strong>备份与恢复</strong>
-          <p className="muted">导出当前车辆的车况、订单、行程、充电、围栏与电价、旅途和车位记录，或从备份文件恢复。不包含登录、Token、配置密钥和车辆照片。</p>
+          <p className="muted">导出当前车辆的车况、订单、行程、充电、围栏与电价、旅途和车位记录，或从备份文件恢复。不包含登录、Token、配置密钥和车辆照片。新版备份在恢复前验证 SHA-256，可检测损坏但不加密，也不证明来源可信。旧版文件没有完整性校验。</p>
+          <p className="muted">在统计的用车计划中启用每日自动备份；自动备份仅含当前车的数据库，保留最近 7 个日轮换槽。建议另存离线副本。</p>
         </div>
         <div className="storage-backup-actions">
           <button type="button" className="btn secondary" disabled={backupBusy} onClick={() => void handleExport()}>
             {backupBusy ? "处理中…" : "导出备份"}
+          </button>
+          <button type="button" className="btn secondary" disabled={backupBusy} onClick={() => void handleExport(true)}>
+            下载最近自动备份
           </button>
           <button type="button" className="btn ghost" disabled={backupBusy} onClick={() => fileInput.current?.click()}>
             恢复备份

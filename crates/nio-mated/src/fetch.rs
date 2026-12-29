@@ -110,33 +110,55 @@ pub async fn poll_car<T: Transport, R: Renewer>(
     car: &CarPoll,
 ) -> Result<PollOutcome, String> {
     let log_success = car.log_success;
-    let log_dir = {
+    let started = now_ms();
+    let scope = {
         let core = state.core.lock().unwrap();
         (matches!(core.session.phase, Phase::Idle | Phase::Verifying)
             && core.session.has_active_account())
         .then(|| core.session.account())
         .flatten()
         .map(|account| {
-            crate::vehicle_extra::resolve_extra_data_dir(
-                &config.data_dir.join("data"),
-                &account.login.profile,
-                car.vehicle_id
-                    .as_deref()
-                    .or(account.login.vehicle_id.as_deref()),
-            )
+            let profile = account.login.profile.clone();
+            let id = car.vehicle_id.clone().or_else(|| account.login.vehicle_id.clone());
+            let dir = crate::vehicle_extra::resolve_extra_data_dir(
+                &config.data_dir.join("data"), &profile, id.as_deref(),
+            );
+            (profile, id, dir)
         })
     };
-    if let Some(dir) = log_dir.as_deref().filter(|_| log_success) {
+    let log_dir = scope.as_ref().map(|(_, _, dir)| dir);
+    if let Some(dir) = log_dir.filter(|_| log_success) {
         crate::vehicle_log::started(dir);
     }
     let result = poll_vehicle_inner(config, state, transport, renewer, car).await;
-    if let Some(dir) = log_dir.as_deref() {
+    if let Some(dir) = log_dir {
         match &result {
             Ok((outcome, payload, url)) if log_success => {
                 crate::vehicle_log::succeeded(dir, &outcome.snapshot, payload, url);
             }
             Ok(_) => {}
             Err(message) => crate::vehicle_log::failed(dir, message),
+        }
+    }
+    if let Some((profile, Some(id), dir)) = scope {
+        let active = {
+            let core = state.core.lock().unwrap();
+            core.session.account().filter(|account| {
+                core.session.has_active_account() && core.session.phase == Phase::Idle
+                    && account.login.profile == profile
+                    && account.login.cars.iter().any(|item| item.id == id)
+            }).map(|account| account.login.cars.clone())
+        };
+        if let Some(cars) = active {
+            let env = crate::change::job_env(&env_file_path(config, &profile));
+            if !nio_fetch::poll::car_paused(&env, &id) {
+                let mut options = crate::vehicle_alerts::DispatchOptions::from_lookup(|key| env.get(key).cloned());
+                if cars.len() > 1 {
+                    options.car = cars.iter().find(|item| item.id == id).map(|item| item.name.clone());
+                }
+                let payload = result.as_ref().ok().map(|(_, payload, _)| payload);
+                crate::sync_health::record(&dir, payload, started, now_ms(), &options);
+            }
         }
     }
     result.map(|(outcome, _, _)| outcome)
@@ -1236,6 +1258,14 @@ pub async fn run_scheduler(config: DaemonConfig, state: Arc<AppState>, cancel: A
         cancel.clone(),
     ));
     let _other_cars_scheduler = tokio::spawn(run_other_cars_scheduler(
+        config.clone(),
+        state.clone(),
+        cancel.clone(),
+    ));
+    let _queries = tokio::spawn(crate::telegram_status::queries(
+        config.clone(), state.clone(), cancel.clone(),
+    ));
+    let _ownership = tokio::spawn(crate::ownership::run(
         config.clone(),
         state.clone(),
         cancel.clone(),

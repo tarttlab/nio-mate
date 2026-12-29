@@ -29,6 +29,8 @@ pub struct StateDetail {
     pub moved: bool,
     /// Guard mode was on at some point; `None` when that was not recorded.
     pub guarded: Option<bool>,
+    pub guard_ms: i64,
+    pub guard_loss: f64,
 }
 
 impl Store {
@@ -130,7 +132,27 @@ impl Store {
                     .filter_map(|pos| guard.get(&pos.ts).copied())
                     .collect();
                 let km = |pos: Option<&VehicleLogPosition>| pos.and_then(|pos| pos.mileage);
+                // Only adjacent, stationary samples with an explicit guard reading at both ends.
+                let mut guard_ms = 0;
+                let mut guard_loss = 0.0;
+                if state.state == "parked" {
+                    for pair in samples.windows(2) {
+                        let (a, b) = (&pair[0], &pair[1]);
+                        let dt = b.ts - a.ts;
+                        if !(1..=3_600_000).contains(&dt)
+                            || ![a, b].iter().all(|p| own(p) && guard.get(&p.ts).is_some_and(|v| *v >= GUARD_ON))
+                            || !a.mileage.zip(b.mileage).is_some_and(|(x,y)| x == y)
+                        { continue; }
+                        if let Some((x,y)) = a.soc.zip(b.soc) {
+                            if (0.0..=100.0).contains(&x) && (0.0..=100.0).contains(&y) {
+                                guard_ms += dt;
+                                guard_loss += x - y;
+                            }
+                        }
+                    }
+                }
                 StateDetail {
+                    guard_ms, guard_loss,
                     start_soc: first.and_then(|pos| pos.soc),
                     end_soc: last.and_then(|pos| pos.soc),
                     start_range_km: first.and_then(|pos| pos.range_km),

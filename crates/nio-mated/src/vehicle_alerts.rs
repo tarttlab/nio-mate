@@ -148,7 +148,7 @@ pub fn collect_vehicle_alerts(status: &Value, config: &AlertConfig) -> Vec<Vehic
 
     // Low battery: skip while charging.
     if let Some(soc) = soc {
-        if config.low_soc > 0.0 && soc <= config.low_soc && charge_state != Some(1.0) {
+        if (0.0..=100.0).contains(&soc) && config.low_soc > 0.0 && soc <= config.low_soc && charge_state != Some(1.0) {
             let range = num(soc_block, "remaining_actual_range")
                 .or_else(|| num(soc_block, "remaining_range"));
             let mut body = format!("当前电量 {}%", fmt_soc(soc));
@@ -304,20 +304,47 @@ pub fn evaluate_and_dispatch(
     config: &AlertConfig,
     options: &DispatchOptions,
 ) -> Vec<VehicleAlert> {
-    // Nothing is evaluated in the quiet hours, so whatever is still true afterwards is reported.
+    // Transition events keep their baseline even during quiet hours. Existing condition
+    // alerts still report after quiet hours when the condition remains present.
+    let events = status_from_payload(payload)
+        .map(|status| crate::vehicle_events::evaluate(data_dir, status, now, &options.rules))
+        .unwrap_or_default();
     if options.rules.quiet_ms(now) > 0 {
         return Vec::new();
     }
     let file = data_dir.join("vehicle-alerts.json");
     let prev = read_state(&file);
-    let mut candidates = status_from_payload(payload)
-        .map(|status| collect_vehicle_alerts(status, config))
-        .unwrap_or_default();
+    let Some(status) = status_from_payload(payload) else {
+        // An incomplete poll does not prove that a warning has cleared.
+        return events;
+    };
+    let mut candidates = collect_vehicle_alerts(status, config);
     candidates.retain(|alert| options.rules.wants(alert.key));
     let active_keys: std::collections::BTreeSet<&str> =
         candidates.iter().map(|alert| alert.key).collect();
 
     let mut next = AlertState::default();
+    let soc = status.get("soc_status").and_then(Value::as_object);
+    let exterior = status.get("exterior_status").and_then(Value::as_object);
+    let door = status.get("door_status").and_then(Value::as_object);
+    let low_known = config.low_soc == 0.0
+        || num(soc, "charge_state") == Some(1.0)
+        || num(soc, "soc").is_some_and(|v| (0.0..=100.0).contains(&v));
+    let lock = num(door, "vehicle_lock_status");
+    let motion = num(exterior, "vehicle_state");
+    let unlocked_known = lock == Some(1.0)
+        || matches!(motion, Some(1.0 | 4.0))
+        || (lock == Some(0.0) && matches!(motion, Some(2.0 | 3.0)));
+    // Preserve active safety warnings across missing/unknown readings. These are not
+    // genuine recoveries, and must not bypass the existing cooldown on the next poll.
+    for (key, known) in [("low_battery", low_known), ("unlocked", unlocked_known)] {
+        if !known && options.rules.wants(key) && prev.active.get(key) == Some(&true) {
+            next.active.insert(key.to_string(), true);
+            if let Some(at) = prev.notified_at.get(key) {
+                next.notified_at.insert(key.to_string(), *at);
+            }
+        }
+    }
     for (key, at) in &prev.notified_at {
         if active_keys.contains(key.as_str()) {
             next.notified_at.insert(key.clone(), *at);
@@ -348,6 +375,21 @@ pub fn evaluate_and_dispatch(
     for alert in &due {
         dispatch(data_dir, alert.title, &alert.body, now, options);
     }
+    // New transition messages go only to the configured Telegram channel. Existing condition
+    // notifications (low battery, unlocked, charge complete, tyre) keep their original channels.
+    let telegram: Vec<Channel> = options.push.iter()
+        .filter(|channel| matches!(channel, Channel::Telegram { .. })).cloned().collect();
+    if !telegram.is_empty() {
+        let telegram_only = DispatchOptions {
+            push: telegram,
+            desktop_notify_file: None,
+            ..options.clone()
+        };
+        for event in &events {
+            dispatch(data_dir, event.title, &event.body, now, &telegram_only);
+        }
+    }
+    due.extend(events);
     due
 }
 
@@ -633,6 +675,18 @@ mod tests {
             evaluate_and_dispatch(&dir, &low, 7_000, &config, &options).len(),
             1
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn missing_safety_readings_do_not_restart_the_cooldown() {
+        let dir = temp_dir("partial");
+        let config = AlertConfig::default();
+        let options = DispatchOptions::default();
+        let warning = payload_with(10.0, 0.0, 2.0, 0.0);
+        assert_eq!(evaluate_and_dispatch(&dir, &warning, 1_000, &config, &options).len(), 2);
+        assert!(evaluate_and_dispatch(&dir, &json!({"data":{"status":{}}}), 2_000, &config, &options).is_empty());
+        assert!(evaluate_and_dispatch(&dir, &warning, 3_000, &config, &options).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

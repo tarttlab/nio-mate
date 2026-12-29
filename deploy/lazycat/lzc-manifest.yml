@@ -1,0 +1,14 @@
+application:
+  subdomain: nio-mate-lab
+  routes:
+    - /=http://nio-mate:17861/
+services:
+  nio-mate:
+    image: embed:runtime
+    command: /bin/sh /lzcapp/pkg/content/start.sh
+    environment:
+      TZ: Asia/Shanghai
+      NIO_WEB_DIR: /lzcapp/pkg/content/web
+      NIO_DATA_DIR: /lzcapp/var/data
+      NIO_KEYS_DIR: /lzcapp/var/keys
+      NIO_PORT: "17861"

@@ -383,6 +383,27 @@
         }
       }
     },
+    "/api/ownership-plan": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "读取当前车辆的用车计划",
+        "responses": {
+          "200": { "description": "当前车辆的完整计划", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OwnershipPlanResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "put": {
+        "tags": ["settings"],
+        "summary": "更新指定字段（null 清除日期或预算）",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OwnershipPlanPatch" } } } },
+        "responses": {
+          "200": { "description": "保存后的完整计划", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OwnershipPlanResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
     "/api/car-settings": {
       "get": {
         "tags": ["settings"],
@@ -529,11 +550,12 @@
       "get": {
         "tags": ["backup"],
         "summary": "导出备份包",
+        "parameters": [{ "name": "verified", "in": "query", "schema": { "type": "string", "enum": ["1"] } }, { "name": "automatic", "in": "query", "schema": { "type": "string", "enum": ["1"] } }],
         "description": "18 个白名单 JSON 文件；每个文件存在且 <= 20,000,000 字节时读取并解析，解析失败跳过。",
         "responses": {
           "200": {
             "description": "{ ok: true, format: nio-mate-backup, version: 2, exportedAt, files, database }",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BackupGetResponse" } } }
+            "content": { "application/json": { "schema": { "oneOf": [{ "$ref": "#/components/schemas/BackupGetResponse" }, { "$ref": "#/components/schemas/VerifiedBackup" }] } } }
           },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "500": { "$ref": "#/components/responses/InternalError" }
@@ -545,7 +567,7 @@
         "description": "请求体上限 64,000,000 字节；先在一个事务里恢复 database（v1 备份没有），账号或车辆不符时返回 400；再恢复白名单文件，fetch-log.json 必须是数组。",
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BackupRestoreRequest" } } }
+          "content": { "application/json": { "schema": { "anyOf": [{ "$ref": "#/components/schemas/BackupRestoreRequest" }, { "$ref": "#/components/schemas/VerifiedBackup" }] } } }
         },
         "responses": {
           "200": {
@@ -1098,6 +1120,9 @@
       }
     },
     "schemas": {
+      "OwnershipPlanPatch": {"type":"object","additionalProperties":false,"properties":{"budgetCents":{"type":["integer","null"],"minimum":1,"maximum":1000000000},"serviceDue":{"type":["string","null"],"format":"date"},"insuranceDue":{"type":["string","null"],"format":"date"},"inspectionDue":{"type":["string","null"],"format":"date"},"expenseDue":{"type":["string","null"],"format":"date"},"remindDays":{"type":"integer","minimum":1,"maximum":90},"notify":{"type":"boolean"},"autoBackup":{"type":"boolean"},"telegramQueries":{"type":"boolean","default":false},"telegramStatusEnabled":{"type":"boolean","default":false},"telegramStatusIntervalHours":{"type":"integer","enum":[1,3,6,12,24],"default":24}}},
+      "OwnershipPlanResponse": {"type":"object","required":["ok","plan"],"properties":{"ok":{"const":true},"plan":{"allOf":[{"$ref":"#/components/schemas/OwnershipPlanPatch"},{"required":["budgetCents","serviceDue","insuranceDue","inspectionDue","expenseDue","remindDays","notify","autoBackup","telegramQueries","telegramStatusEnabled","telegramStatusIntervalHours"]}]}}},
+      "VerifiedBackup": {"type":"object","required":["format","version","sha256","payload"],"properties":{"ok":{"type":"boolean"},"format":{"const":"nio-mate-verified-backup"},"version":{"const":1},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"payload":{"type":"string"}}},
       "ErrorEnvelope": {
         "type": "object",
         "required": ["ok", "error"],

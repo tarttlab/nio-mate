@@ -1,5 +1,7 @@
 <h1 align="center">NIO Mate</h1>
 
+> TARTTLAB Fork：基于上游 NIO Mate 独立完善私有部署、车辆数据统计与生态集成。保留原项目及许可证；详见 [开发路线与变更](docs/tarttlab-roadmap.md)。
+
 <p align="center">
   给蔚来车主的本地用车看板：自动记录行程、充电和换电，算清每一笔用车花费。<br>
   可以装在 Mac 上，也可以用 Docker 跑在 NAS 上。

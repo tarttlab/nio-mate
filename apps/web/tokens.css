@@ -66,3 +66,18 @@ body:has(> .site-footer) > main { flex: 1 0 auto; width: 100%; }
 .site-version:empty { display: none; }
 .site-footer a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
 @media (hover: hover) and (pointer: fine) { .site-footer a:hover { color: var(--brand-ink); } }
+
+/* Web 和内嵌工作区与系统外观同步；桌面原有主题仍由应用管理。 */
+@media (prefers-color-scheme: dark) {
+  :root:not(.desktop) {
+    color-scheme: dark;
+    --text: #e8e9ed; --secondary: #acb1bd; --error: #f39998;
+    --brand-ink: #8bdcdf; --action: #00676e; --action-pressed: #00545a;
+    --surface: #1d2025; --subtle: #24272d; --divider: #373b42;
+    --ink-muted: #b1b7c3; --sky: #212c32; --horizon: #15171b;
+    --floor: #1b2024; --track: #454c54; --focus: #80d9dc;
+    --soft-accent: #163c40; --veil: rgb(0 0 0 / 65%);
+    --shadow: 0 12px 48px rgb(0 0 0 / 28%);
+    --card-shadow: none;
+  }
+}

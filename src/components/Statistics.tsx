@@ -6,6 +6,9 @@ import { costReview, fuelSavings } from "../lib/cost";
 import { fixedPerKm } from "../lib/fixed-costs";
 import { lastDays, shanghaiToday } from "../lib/usage";
 import { CostReview, Places } from "./CostReview";
+import { LongTermCosts, MonthlyBudget } from "./MonthlyBudget";
+import { statisticsCsv } from "../lib/statistics-insights";
+import { saveFile } from "../lib/storage-files";
 import { FixedCosts } from "./FixedCosts";
 import { FuelSavings } from "./FuelSavings";
 import { UsageCalendar } from "./UsageCalendar";
@@ -85,7 +88,9 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
       className={"timeline-preset" + (combined === all ? " active" : "")} onClick={() => setCombined(all)}>
       {all ? `全部 ${vehicles.length} 辆车` : vehicles.find(vehicle => vehicle.selected)?.name ?? "当前车辆"}</button>)}
   </div>;
-  if (!stats.months.length) return <div className="statistics">{scope}
+  const planKey = !combined && shown.length === 1 ? (current ?? shown[0])?.key : undefined;
+  const plan = shown.length > 0 && <MonthlyBudget key={planKey ?? JSON.stringify(shown.map(vehicle => vehicle.name))} stats={stats} today={today} cars={shown.length} vehicleKey={planKey} />;
+  if (!stats.months.length) return <div className="statistics">{scope}{plan}
     <p className="empty-state">还没有可以统计的记录。读取车况或订单后会显示在这里。</p></div>;
 
   const labels = buckets.map(row => row.label);
@@ -116,6 +121,8 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
       {tiles.map(tile => <div key={tile.label}><dt>{tile.label}</dt><dd>{tile.value}</dd><dd className="stat-note">{tile.note}</dd></div>)}
     </dl>
     <div className="stat-charts">
+      {plan}
+      <LongTermCosts stats={stats} today={today} />
       <CostReview review={review} fixed={fixed} entered={!!stats.fixedCosts?.costs.length} cars={shown.length} />
       {current?.statistics.fixedCosts && <FixedCosts key={current.name} saved={current.statistics.fixedCosts} car={current.name} onSaved={reload} />}
       {current?.statistics.fixedCosts && current.statistics.fuelPrice && <FuelSavings key={"fuel " + current.name} vehicle={current}
@@ -149,6 +156,12 @@ export function Statistics({ vehicles, reload }: { vehicles: VehicleEntry[]; rel
     <UsageCalendar stats={stats} year={year ?? years[0]} />
     <details className="stat-table">
       <summary>查看数据表</summary>
+      <p className="stat-note">CSV 按当前车辆与时间范围导出汇总数据，不包含位置、车名、订单号或维保费用。未记录费用次数单独列出。</p>
+      <button type="button" className="btn" onClick={() => {
+        const range = recent ? `last-${chosen}-days` : year ?? "all-years";
+        const scope = shown.length > 1 ? "combined" : "vehicle";
+        saveFile(`nio-mate-statistics-${scope}-${range}-${today}.csv`, new Blob([statisticsCsv(buckets, stats.bills, !!recent)], { type: "text/csv;charset=utf-8" }));
+      }}>导出 CSV</button>
       <div><table>
         <thead><tr>{[recent ? "日期" : year ? "月份" : "年份", "换电", "换电费用", "充电", "充电费用", ...(recent ? [] : ["停车费"]), ...(hasFixed ? ["固定支出"] : []), "行程", "行程里程"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{buckets.map(row => <tr key={row.label}>

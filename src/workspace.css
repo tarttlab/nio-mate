@@ -626,3 +626,32 @@ i.temp-inside { background: var(--temp-inside); }
   .workspace .card-tools { gap: 0; }
   .workspace .card-tool-btn { width: 36px; height: 36px; margin-block: -4px; border-color: transparent; background: none; }
 }
+
+/* 用车计划：单一视觉层级、移动端可操作，表格只在自己的容器内滚动。 */
+.ownership-form { display: grid; gap: 12px; }
+.ownership-form h3, .ownership-form p { margin: 0; }
+.ownership-form label:not(.ownership-check) { display: grid; gap: 5px; min-width: 0; }
+.ownership-form label input { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.ownership-form .ownership-check { display: flex; align-items: center; gap: 9px; min-height: var(--control-height); }
+.ownership-check input { width: 18px; height: 18px; flex: none; }
+.ownership-dates { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.insights-table { overflow-x: auto; max-width: 100%; }
+.insights-table table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.insights-table th, .insights-table td { padding: 9px 7px; border-bottom: 1px solid var(--stroke); white-space: nowrap; }
+.insights-table :is(th,td):first-child { text-align: left; }
+.insights-table th { color: var(--muted); font-weight: 500; }
+@media (max-width: 480px) {
+  .ownership-dates { grid-template-columns: minmax(0,1fr); }
+  .ownership-form .btn { width: 100%; }
+}
+@media (prefers-color-scheme: dark) {
+  html.embedded {
+    color-scheme: dark;
+    --bg: #15171b; --card: #1d2025; --card-solid: #1d2025;
+    --muted: #acb1bd; --text: #e8e9ed; --text-2: #ccd0d8;
+    --blue: #81d9dc; --blue-strong: #a6e7e9; --blue-soft: #183c40;
+    --surface: #17191d; --surface-2: #282c32; --charge: #66d2d1;
+    --stroke: rgb(220 230 240 / 15%); --stroke-strong: rgb(220 230 240 / 27%);
+    --hover: rgb(255 255 255 / 7%); --shadow: none;
+  }
+}
