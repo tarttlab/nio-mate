@@ -4,10 +4,13 @@ import { fetchEnvConfig, saveAlertEnv, sendMonthlyReport, type AlertEnv, type Mo
 
 const KINDS = [
   { id: "low_battery", label: "电量偏低", hint: "默认电量 ≤ 20% 且未充电时提醒" },
-  { id: "unlocked", label: "车辆未上锁", hint: "停好后门窗已关但没锁车" },
+  { id: "unlocked", label: "车辆未上锁", hint: "驻车且未锁车，未检测到车门打开" },
   { id: "vehicle_started", label: "车辆启动 / 开始行驶", hint: "检测到从停放、充电或换电变为行驶；与守卫退出同时发生时合并消息" },
   { id: "guard_on", label: "守卫模式开启", hint: "检测到车辆明确上报为开启时，向 Telegram 推送" },
   { id: "guard_off", label: "守卫模式退出", hint: "仅在守卫开启变为退出时推送，不从车锁状态推断" },
+  { id: "guard_warning", label: "守卫模式新增告警", hint: "守卫开启期间告警计数增加时推送到 Telegram" },
+  { id: "window_open", label: "锁车后车窗未关", hint: "停放且已锁车时，Telegram 列出未关的车窗或天窗" },
+  { id: "charge_fault", label: "充电故障", hint: "车辆明确上报充电故障时向 Telegram 提醒一次" },
   { id: "charge_start", label: "开始充电", hint: "每次进入充电状态时向 Telegram 推送一次" },
   { id: "charge_complete", label: "充电完成" },
   { id: "tyre", label: "胎压异常", hint: "车辆上报了胎压才会提醒" },

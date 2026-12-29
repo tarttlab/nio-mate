@@ -19,12 +19,19 @@ struct Observation {
     observed_at: i64,
 }
 
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 struct Events {
     driving: Option<Observation>,
     charging: Option<Observation>,
     defending: Option<Observation>,
+    guard_counter: Option<(Observation, u32)>,
+    fault: Option<Observation>,
+    windows: [Option<Observation>; 5],
+    locked: Option<Observation>,
+    parked: Option<Observation>,
+    warned_windows: [bool; 5],
+    fault_sent: bool,
 }
 
 fn read_number(block: &Value, key: &str) -> Option<f64> {
@@ -62,6 +69,14 @@ fn update(slot: &mut Option<Observation>, current: Option<Observation>) -> Optio
     (old.active != current.active).then_some(current.active)
 }
 
+const WINDOWS: [(&str, &str); 5] = [
+    ("win_front_left_posn", "左前窗"),
+    ("win_front_right_posn", "右前窗"),
+    ("win_rear_left_posn", "左后窗"),
+    ("win_rear_right_posn", "右后窗"),
+    ("sun_roof_posn", "天窗"),
+];
+
 fn details(status: &Value, now: i64) -> String {
     let minute = (now + SHANGHAI_OFFSET_MS).rem_euclid(DAY_MS) / 60_000;
     let mut text = format!("检测时间：{} {:02}:{:02}（北京时间）",
@@ -77,6 +92,101 @@ fn details(status: &Value, now: i64) -> String {
 }
 
 impl Events {
+    fn guard_increase(&mut self, status: &Value, now: i64) -> Option<u32> {
+        let block = &status["offcar_mode_status"];
+        let count = read_number(block, "defender_mode_warn_count")?;
+        if !(0.0..=f64::from(u32::MAX)).contains(&count) || count.fract() != 0.0 {
+            return None;
+        }
+        let count = count as u32;
+        let current = reading(block, "defender_mode", now, |v| {
+            (v >= 0.0 && v.fract() == 0.0).then_some(v >= 2.0)
+        })?;
+        if self.defending.is_some_and(|last| last.observed_at > now
+            || matches!((last.sampled_at, current.sampled_at), (Some(a), Some(b)) if b < a))
+        {
+            return None;
+        }
+        let old = self.guard_counter;
+        let mut stamp = old.map(|(stamp, _)| stamp);
+        let previous = stamp;
+        update(&mut stamp, Some(current));
+        if stamp == previous {
+            return None;
+        }
+        self.guard_counter = Some((stamp?, count));
+        let (last, before) = old?;
+        (last.active && current.active && count > before).then(|| count - before)
+    }
+
+    fn safety(&mut self, status: &Value, now: i64, rules: &AlertRules) -> Vec<VehicleAlert> {
+        let mut alerts = Vec::new();
+        let quiet = rules.quiet_ms(now) > 0;
+        let increase = self.guard_increase(status, now);
+        if let Some(delta) = increase.filter(|_| !quiet && rules.wants("guard_warning")) {
+            alerts.push(VehicleAlert {
+                key: "guard_warning", title: "守卫模式新增告警",
+                body: format!("新增 {delta} 次告警，请在蔚来 App 核实。\n{}", details(status, now)),
+                cooldown_ms: None,
+            });
+        }
+
+        let fault = reading(&status["soc_status"], "charge_state", now, |v| match v {
+            3.0 => Some(true),
+            0.0 | 1.0 | 2.0 => Some(false),
+            _ => None,
+        });
+        update(&mut self.fault, fault);
+        if self.fault.is_some_and(|f| !f.active) {
+            self.fault_sent = false;
+        } else if !quiet && rules.wants("charge_fault") && !self.fault_sent
+            && fault.is_some_and(|f| f.active) && self.fault.is_some_and(|f| f.active)
+        {
+            self.fault_sent = true;
+            alerts.push(VehicleAlert {
+                key: "charge_fault", title: "车辆上报充电故障",
+                body: details(status, now), cooldown_ms: None,
+            });
+        }
+
+        let locked = reading(&status["door_status"], "vehicle_lock_status", now, |v| match v {
+            1.0 => Some(true), 0.0 => Some(false), _ => None,
+        });
+        let parked = reading(&status["exterior_status"], "vehicle_state", now, |v| match v {
+            2.0 | 3.0 => Some(true), 1.0 | 4.0 => Some(false), _ => None,
+        });
+        update(&mut self.locked, locked);
+        update(&mut self.parked, parked);
+        if self.locked.is_some_and(|v| !v.active) || self.parked.is_some_and(|v| !v.active) {
+            self.warned_windows.fill(false);
+        }
+        let armed = [locked, parked, self.locked, self.parked].iter()
+            .all(|v| v.is_some_and(|sample| sample.active));
+        let mut open = Vec::new();
+        for (i, (key, name)) in WINDOWS.iter().enumerate() {
+            let window = reading(&status["window_status"], key, now, |v| {
+                (0.0..=100.0).contains(&v).then_some(v > 0.0)
+            });
+            update(&mut self.windows[i], window);
+            if self.windows[i].is_some_and(|v| !v.active) {
+                self.warned_windows[i] = false;
+            } else if armed && !quiet && rules.wants("window_open") && !self.warned_windows[i]
+                && window.is_some_and(|v| v.active) && self.windows[i].is_some_and(|v| v.active)
+            {
+                self.warned_windows[i] = true;
+                open.push(*name);
+            }
+        }
+        if !open.is_empty() {
+            alerts.push(VehicleAlert {
+                key: "window_open", title: "车辆已锁，车窗未关",
+                body: format!("请检查{}。\n{}", open.join("、"), details(status, now)),
+                cooldown_ms: None,
+            });
+        }
+        alerts
+    }
+
     fn observe(&mut self, status: &Value, now: i64, rules: &AlertRules) -> Vec<VehicleAlert> {
         // Same explicit meanings as the dashboard (vehicle.ts and DashboardCards.tsx).
         // 0 for vehicle_state is unknown, not proof of parking.
@@ -98,6 +208,10 @@ impl Events {
         let started = update(&mut self.driving, driving) == Some(true);
         let charging_started = update(&mut self.charging, charging) == Some(true);
         let guard = update(&mut self.defending, defending);
+        if guard.is_some() {
+            self.guard_counter = None;
+        }
+        let safety = self.safety(status, now, rules);
 
         // Always advance the baseline, even in quiet hours or when a type is turned off.
         // Do not replay an old transient event when sending is enabled again.
@@ -122,6 +236,7 @@ impl Events {
         if charging_started && rules.wants("charge_start") {
             alerts.push(make("charge_start", "车辆已开始充电", detail));
         }
+        alerts.extend(safety);
         alerts
     }
 }
@@ -133,9 +248,7 @@ pub(crate) fn evaluate(data_dir: &Path, status: &Value, now: i64, rules: &AlertR
     let file = data_dir.join(FILE);
     let previous: Events = std::fs::read(&file).ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    let mut next: Events = Events {
-        driving: previous.driving, charging: previous.charging, defending: previous.defending
-    };
+    let mut next = previous.clone();
     let due = next.observe(status, now, rules);
     if next != previous {
         let Ok(bytes) = serde_json::to_vec(&next) else { return Vec::new() };
@@ -234,6 +347,73 @@ mod tests {
         for secret in ["31.123456", "121.123456", "PRIVATE-VIN", "PRIVATE-TOKEN"] {
             assert!(!result[0].body.contains(secret));
         }
+    }
+
+    #[test]
+    fn guard_counts_ignore_initial_values_resets_and_new_sessions() {
+        let mut state = Events::default();
+        let rules = AlertRules::default();
+        let mut poll = |offset: i64, mode, count: u32| {
+            let mut s = status(2, 0, mode);
+            s["offcar_mode_status"]["defender_mode_warn_count"] = json!(count);
+            state.observe(&s, NOW + offset, &rules)
+        };
+        assert!(poll(0, 2, 5).is_empty());
+        let alerts = poll(1, 2, 7);
+        assert_eq!(keys(&alerts), ["guard_warning"]);
+        assert!(alerts[0].body.contains("新增 2 次"));
+        assert!(poll(2, 2, 7).is_empty());
+        assert!(poll(3, 2, 0).is_empty());
+        assert_eq!(keys(&poll(4, 2, 1)), ["guard_warning"]);
+        assert_eq!(keys(&poll(5, 0, 1)), ["guard_off"]);
+        assert_eq!(keys(&poll(6, 2, 9)), ["guard_on"]);
+    }
+
+    #[test]
+    fn window_alerts_require_lock_and_parking_and_survive_restart() {
+        let mut state = Events::default();
+        let rules = AlertRules::default();
+        let mut s = status(2, 0, 0);
+        s["window_status"] = json!({"win_front_left_posn":25,"sun_roof_posn":10,"win_rear_left_posn":255});
+        assert!(state.observe(&s, NOW, &rules).is_empty());
+        s["door_status"] = json!({"vehicle_lock_status":1});
+        let first = state.observe(&s, NOW + 1, &rules);
+        assert_eq!(keys(&first), ["window_open"]);
+        assert!(first[0].body.contains("左前窗、天窗"));
+        assert!(!first[0].body.contains("左后窗"));
+        state = serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap();
+        assert!(state.observe(&json!({}), NOW + 2, &rules).is_empty());
+        assert!(state.observe(&s, NOW + 3, &rules).is_empty());
+        s["window_status"]["win_front_left_posn"] = json!(0);
+        assert!(state.observe(&s, NOW + 4, &rules).is_empty());
+        s["window_status"]["win_front_left_posn"] = json!(10);
+        let reopened = state.observe(&s, NOW + 5, &rules);
+        assert_eq!(keys(&reopened), ["window_open"]);
+        assert!(!reopened[0].body.contains("天窗"));
+    }
+
+    #[test]
+    fn charge_fault_waits_for_quiet_hours_and_rearms_after_recovery() {
+        let mut state = Events::default();
+        let rules = AlertRules::from_lookup(|key| (key == "NIO_ALERT_QUIET")
+            .then(|| "23:00-07:00".to_string()));
+        let day = 20_000 * DAY_MS - SHANGHAI_OFFSET_MS;
+        let fault = status(3, 3, 0);
+        let morning = day + 7 * 3_600_000;
+        assert!(state.observe(&fault, day, &rules).is_empty());
+        assert_eq!(keys(&state.observe(&fault, morning, &rules)), ["charge_fault"]);
+        assert!(state.observe(&json!({}), morning + 1, &rules).is_empty());
+        assert!(state.observe(&fault, morning + 2, &rules).is_empty());
+        assert!(state.observe(&status(2, 0, 0), morning + 3, &rules).is_empty());
+        assert_eq!(keys(&state.observe(&fault, morning + 4, &rules)), ["charge_fault"]);
+    }
+
+    #[test]
+    fn old_event_state_loads_with_empty_safety_fields() {
+        let state: Events = serde_json::from_value(json!({
+            "driving":null,"charging":null,"defending":null
+        })).unwrap();
+        assert_eq!(state, Events::default());
     }
 
     #[test]
