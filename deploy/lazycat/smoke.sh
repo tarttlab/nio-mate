@@ -8,7 +8,12 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
-tar -xOf "$1" content.tar > "$tmp/content.tar"
+if tar -tf "$1" | grep -qx content.tar.gz; then
+  tar -xOf "$1" content.tar.gz > "$tmp/content.tar.gz"
+  gzip -dc "$tmp/content.tar.gz" > "$tmp/content.tar"
+else
+  tar -xOf "$1" content.tar > "$tmp/content.tar"
+fi
 tar -xf "$tmp/content.tar" -C "$tmp"
 export NIO_DATA_DIR="$tmp/data" NIO_KEYS_DIR="$tmp/keys" NIO_WEB_DIR="$tmp/web"
 export NIO_PORT=27861 NIO_WEB_PASSWORD=''

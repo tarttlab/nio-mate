@@ -1,3 +1,9 @@
 manifest: ./lzc-manifest.yml
 contentdir: ./dist/content
 icon: ./dist/icon.png
+images:
+  runtime:
+    builder: local
+    dockerfile-content: |
+      FROM debian:trixie-slim
+    upstream-match: registry.lazycat.cloud

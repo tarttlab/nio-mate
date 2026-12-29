@@ -4,7 +4,7 @@ application:
     - /=http://nio-mate:17861/
 services:
   nio-mate:
-    image: debian:trixie-slim
+    image: embed:runtime
     command: /bin/sh /lzcapp/pkg/content/start.sh
     environment:
       TZ: Asia/Shanghai

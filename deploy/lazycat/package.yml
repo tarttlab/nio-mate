@@ -1,5 +1,5 @@
 package: com.tarttlab.niomate
-version: 2.7.1
+version: 2.7.2
 name: NIO Mate Lab
 description: 蔚来车况、事件提醒、用车成本与电池趋势。仅支持 x86_64。
 author: NIO Mate contributors, tarttlab

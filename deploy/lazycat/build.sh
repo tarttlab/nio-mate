@@ -22,4 +22,5 @@ cp src-tauri/icons/icon.png "$out/"
 rm -rf "$out/content"
 chmod 755 "$stage"
 mv "$stage" "$out/content"
-(cd deploy/lazycat && lzc-cli project build -o dist/nio-mate-tarttlab-2.7.1-amd64.lpk)
+(cd deploy/lazycat && lzc-cli project build -o dist/nio-mate-tarttlab-2.7.2-amd64.lpk)
+python3 deploy/lazycat/verify.py "$out/nio-mate-tarttlab-2.7.2-amd64.lpk"
